@@ -1,0 +1,105 @@
+# 📥 LinkedIn Looter (`linkedin-looter`)
+
+> Automated, Class-Agnostic PDF Attachment Downloader for LinkedIn Activity Feeds
+
+---
+
+## 🎯 Overview
+
+`linkedin-looter` automates the extraction and downloading of multi-page PDF documents (slides, whitepapers, technical guides) reshared on your LinkedIn profile activity feed (`/in/YOUR_HANDLE/recent-activity/all/`).
+
+Instead of fragile DOM scraping or manual clicking, `linkedin-looter` operates at the **Chrome DevTools Protocol (CDP) Network Layer**. It listens to Chrome's network engine directly as you scroll, intercepts LinkedIn's JSON metadata manifests, extracts the raw `transcribedDocumentUrl`, and streams binary `.pdf` files directly to disk.
+
+---
+
+## 🏗️ Technical Architecture & How It Works
+
+```
+[ User Scroll in Chrome ]
+       │
+       ▼
+[ LinkedIn API Request ] ──► /feedshare-document-transcript (JSON Manifest)
+       │
+       ▼
+[ CDP Network Listener ] ──► Parses JSON -> Extracts `transcribedDocumentUrl`
+       │
+       ▼
+[ Direct HTTPS Stream ]  ──► Saves valid binary PDF -> ~/Downloads/LinkedIn_PDFs/
+       │
+       ▼
+[ History Tracking ]    ──► Updates downloaded_history.json (Prevents duplicates)
+```
+
+### Why DOM Scraping / UserScripts Failed:
+Chrome's built-in PDF viewer (`chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/`) isolates PDF plugin frames inside Chrome's extension security boundary. Webpage JavaScript (Tampermonkey) cannot read inside extension frames. CDP network listening bypasses DOM security entirely by operating at the browser engine level.
+
+---
+
+## 🚀 Replication Guide (Run on Any Machine from Scratch)
+
+If you are setting up `linkedin-looter` on a new computer or asking an AI agent to set it up, follow these exact steps:
+
+### 1. Prerequisites
+* **Node.js**: v18.0.0 or higher
+* **npm**: v9.0.0 or higher
+
+### 2. Quick Setup Commands
+```bash
+# 1. Navigate to project directory
+cd ~/chai/projects/linkedin-looter
+
+# 2. Install dependencies
+npm install
+
+# 3. Install Playwright Chromium browser binaries
+npx playwright install chromium
+
+# 4. Launch the Looter
+npm start
+```
+
+### 3. Usage Steps
+1. Running `npm start` opens a dedicated Chrome browser window navigating directly to:
+   `https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/`
+2. **First Run Only**: Log into your LinkedIn account in the opened Chrome browser window. Session cookies are saved persistently in `~/.linkedin_looter_chrome_profile` so you stay logged in for future runs.
+3. Simply scroll down your activity feed. As posts load, PDFs are captured and saved automatically.
+4. Output directory: `~/Downloads/LinkedIn_PDFs/`
+
+---
+
+## 📁 File Structure
+
+```
+projects/linkedin-looter/
+├── package.json                   # Project scripts and dependencies (playwright)
+├── README.md                      # Architecture and setup guide
+├── downloaded_history.json        # History index tracking looted asset keys
+└── scripts/
+    ├── looter_cdp.js              # Production CDP Network Listener (Main Entrypoint)
+    ├── looter_playwright.py       # Python Playwright prototype alternative
+    └── parse_shares_csv.py        # Helper to parse official LinkedIn Data Export CSVs
+```
+
+---
+
+## 🛡️ Anti-Bot Safety & Risk Analysis
+
+* **Anti-Bot Risk**: **Virtual Zero (0)**.
+* **Why**: 
+  - Uses a real headed Chromium browser.
+  - Reuses persistent logged-in cookies (`.linkedin_looter_chrome_profile`).
+  - Runs on your local residential IP address.
+  - Operates passively: it does not send automated spam requests to LinkedIn. It simply sits as a passive network sniffer while you browse or scroll.
+
+---
+
+## ⏰ Brainstorm: Daily Automated Incremental Sync (Cron Job)
+
+To run this automatically every morning at 12 AM:
+
+1. **Incremental Auto-Scroll**: `looter_cdp.js` automatically scrolls down the activity feed.
+2. **Early Stopping Rule**: As soon as it encounters 3 consecutive asset URLs that exist in `downloaded_history.json`, it knows it has reached previously looted posts from yesterday and terminates automatically.
+3. **Daily Cron Trigger**:
+   ```bash
+   0 0 * * * cd ~/chai/projects/linkedin-looter && npm start -- --auto-exit
+   ```

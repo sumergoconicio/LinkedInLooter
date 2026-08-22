@@ -1,0 +1,13 @@
+{
+  "name": "linkedin-looter",
+  "version": "1.0.0",
+  "description": "Class-Agnostic PDF Attachment Downloader for LinkedIn Posts",
+  "main": "scripts/looter_cdp.js",
+  "scripts": {
+    "start": "node scripts/looter_cdp.js",
+    "historical": "node scripts/looter_historical.js"
+  },
+  "dependencies": {
+    "playwright": "^1.40.0"
+  }
+}
