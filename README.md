@@ -30,8 +30,10 @@ Instead of fragile DOM scraping or manual clicking, `linkedin-looter` operates a
 [ History Tracking ]    ──► Updates downloaded_history.json (Prevents duplicates)
 ```
 
-### Why DOM Scraping / UserScripts Failed:
-Chrome's built-in PDF viewer (`chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/`) isolates PDF plugin frames inside Chrome's extension security boundary. Webpage JavaScript (Tampermonkey) cannot read inside extension frames. CDP network listening bypasses DOM security entirely by operating at the browser engine level.
+### Why Network-Layer Interception Succeeds Where Source & DOM Fail:
+1. **Raw Page Source (`view-source:`)**: Delivers only static, empty Single-Page Application (SPA) HTML shells. Feed posts and PDF attachments do not exist in the initial HTML.
+2. **Inspect DOM Tree (`Elements` Panel)**: Client-side JavaScript mounts attached documents inside Chrome's isolated PDF extension viewer (`chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/`). Extension sandbox boundaries block page-level scripts (Tampermonkey/DOM querySelectors) from reading internal frame buffers.
+3. **DevTools Network Wire (CDP)**: Intercepts raw JSON manifests (`/feedshare-document-transcript`) transmitted across the wire before rendering. The JSON data directly reveals the raw `transcribedDocumentUrl` and binary storage paths invisible in page source and walled off in the DOM.
 
 ---
 
