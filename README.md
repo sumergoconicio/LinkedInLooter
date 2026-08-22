@@ -47,13 +47,22 @@ Instead of fragile DOM scraping, `linkedin-looter` operates at the **Chrome DevT
 
 `linkedin-looter` supports multi-profile targeting via JSON config files in `profiles/`:
 
-### Available Profiles
+### Profile Setup & Configuration
 
-| Profile Name | Target Feed | Reposts Filter | NPM Command |
-| :--- | :--- | :--- | :--- |
-| **`gabyfrangieh`** | `https://www.linkedin.com/in/gaby-frangieh-1873aa11/recent-activity/all/` | All Posts | `npm run loot:gaby` |
-| **`naveensrivatsav`** | `https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/` | Reposts Only | `npm run loot:naveen` |
-| **`default`** | Configured in `profiles/default.json` | Default | `npm start` |
+Create a JSON profile inside `profiles/<name>.json` (modeled after `profiles/example.json`):
+
+```json
+{
+  "profileName": "my_feed",
+  "targetUrl": "https://www.linkedin.com/in/username/recent-activity/all/",
+  "downloadDir": "~/Downloads/LinkedIn_PDFs",
+  "onlyReposts": false,
+  "maxScrolls": 100,
+  "consecutiveSkipLimit": 25
+}
+```
+
+Any profile in `profiles/<name>.json` can be invoked directly by name via CLI flags (e.g. `--profile=my_feed` or `--my_feed`).
 
 ---
 
@@ -85,32 +94,29 @@ npx playwright install chromium
 
 ### 3. Running Profiles
 
-#### Scan Gaby Frangieh's Activity Feed:
+#### Real-Time Network & Repo Harvester:
 ```bash
-# Via NPM script
-npm run loot:gaby
+# Run default profile
+npm start
 
-# Or via shorthand CLI flag
-node scripts/looter_cdp.js --gabyfrangieh
+# Run a specific custom profile by name
+node scripts/looter_cdp.js --profile=my_feed
+# Or shorthand flag:
+node scripts/looter_cdp.js --my_feed
 
-# Or via explicit profile flag
-node scripts/looter_cdp.js --profile=gabyfrangieh
-```
-
-#### Scan Naveen Srivatsav's Activity Feed:
-```bash
-npm run loot:naveen
-# Or: node scripts/looter_cdp.js --naveensrivatsav
+# Continuous Deep Scan (bypassing duplicate cutoff)
+npm run loot:all
+# Or: node scripts/looter_cdp.js --profile=my_feed --no-cutoff
 ```
 
 #### Running Date-Filtered Historical Backfill:
 ```bash
-# Backfill posts for Gaby Frangieh
-npm run historical:gaby
+# Run historical backfill
+npm run historical
 
-# Filter by year or date range
-node scripts/looter_historical.js --gabyfrangieh --year=2026
-node scripts/looter_historical.js --gabyfrangieh --after=2026-06-01 --before=2026-08-01
+# Run specific profile with date filters
+node scripts/looter_historical.js --profile=my_feed --year=2026
+node scripts/looter_historical.js --profile=my_feed --after=2026-06-01 --before=2026-08-01
 ```
 
 ---
@@ -132,18 +138,13 @@ Both PDF documents and GitHub repositories are deduplicated against monthly part
 ## 📁 File Structure
 
 ```
-projects/linkedin-looter/
+linkedin-looter/
 ├── package.json                   # NPM scripts & Playwright dependency
 ├── README.md                      # Complete architecture & operation manual
-├── COREHACK.md                    # Low-level reverse-engineering & endpoint substitution hack
-├── profiles/                      # Multi-profile configurations
-│   ├── config.json                # Local workspace profile
-│   ├── default.json               # Default fallback profile
-│   ├── gabyfrangieh.json          # Gaby Frangieh profile configuration
-│   └── naveensrivatsav.json       # Naveen Srivatsav profile configuration
-├── history/                       # Post-date partitioned ledgers
-│   ├── 2026-07.json               # July 2026 looted PDFs and GitHub repos
-│   └── 2026-08.json               # August 2026 looted PDFs and GitHub repos
+├── profiles/                      # Multi-profile configurations (gitignored)
+│   └── example.json               # Generic profile template
+├── history/                       # Post-date partitioned ledgers (gitignored)
+│   └── YYYY-MM.json               # Monthly looted PDFs and GitHub repos
 └── scripts/
     ├── looter_cdp.js              # Production CDP Network & Repo Harvester (Main Entrypoint)
     ├── looter_historical.js       # Date-filtered single-post historical backfill worker

@@ -5,14 +5,10 @@
   "main": "scripts/looter_cdp.js",
   "scripts": {
     "start": "node scripts/looter_cdp.js",
-    "loot:cdp": "node scripts/looter_cdp.js",
+    "loot": "node scripts/looter_cdp.js",
     "loot:all": "node scripts/looter_cdp.js --no-cutoff",
-    "loot:gaby": "node scripts/looter_cdp.js --gabyfrangieh",
-    "loot:gaby:all": "node scripts/looter_cdp.js --gabyfrangieh --no-cutoff",
-    "loot:naveen": "node scripts/looter_cdp.js --naveensrivatsav",
-    "loot:naveen:all": "node scripts/looter_cdp.js --naveensrivatsav --no-cutoff",
     "historical": "node scripts/looter_historical.js",
-    "historical:gaby": "node scripts/looter_historical.js --gabyfrangieh"
+    "historical:all": "node scripts/looter_historical.js --no-cutoff"
   },
   "dependencies": {
     "playwright": "^1.40.0"

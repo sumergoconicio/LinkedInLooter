@@ -14,7 +14,7 @@ const https = require('https');
 
 const PROFILES_DIR = path.join(__dirname, '..', 'profiles');
 
-// Detect --profile=NAME or shorthand flags like --gabyfrangieh, --gaby-frangieh, --naveensrivatsav
+// Detect --profile=NAME or shorthand flags (e.g. --profilename)
 let detectedProfile = process.argv.find(a => a.startsWith('--profile='))?.split('=')[1]?.replace(/[-_]/g, '').toLowerCase();
 if (fs.existsSync(PROFILES_DIR)) {
     const profileFiles = fs.readdirSync(PROFILES_DIR).filter(f => f.endsWith('.json'));
