@@ -153,7 +153,7 @@ async function runLooter() {
     let consecutiveSkips = 0;
     let newLootCount = 0;
     let scrollCount = 0;
-    let duplicateAlertShown = false;
+    let lootingDormant = false;
 
     console.log('====================================================');
     console.log('📥 LinkedIn PDF Looter — CDP Network Listener v6.4');
@@ -228,12 +228,12 @@ async function runLooter() {
                     console.log(`🎉 Finished loot session. Total new PDFs downloaded: ${newLootCount}`);
                     await context.close();
                     process.exit(0);
-                } else if (!duplicateAlertShown) {
-                    duplicateAlertShown = true;
-                    console.log(`\n⚠️ [DUPLICATE ZONE ALERT] Reached ${CONSECUTIVE_SKIP_LIMIT} consecutive previously looted/existing files.`);
+                } else if (!lootingDormant) {
+                    lootingDormant = true;
+                    console.log(`\n🛑 [LOOTING DORMANT] Reached ${CONSECUTIVE_SKIP_LIMIT} consecutive previously looted/existing files.`);
                     console.log(`   You are now browsing in the domain of duplicates.`);
-                    console.log(`   (Automatic downloads for duplicates are paused. Chrome remains open for your manual browsing.)`);
-                    console.log(`   (Pass --force to overwrite existing files).\n`);
+                    console.log(`   Background network interception and download parsing are now SUSPENDED.`);
+                    console.log(`   (Zero compute overhead while Chrome remains open for your manual browsing).\n`);
                 }
             }
             return;
@@ -273,6 +273,7 @@ async function runLooter() {
     }
 
     page.on('response', async (response) => {
+        if (lootingDormant) return;
         const url = response.url();
 
         if (url.includes('feedshare-document-pdf-analyzed')) {
