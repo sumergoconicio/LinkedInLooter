@@ -45,7 +45,38 @@ const BLOCK_MEDIA = !process.argv.includes('--load-images');
 const MAX_SCROLLS = parseInt(process.argv.find(a => a.startsWith('--max-scrolls='))?.split('=')[1] || '100', 10);
 const CONSECUTIVE_SKIP_LIMIT = 25;
 
-function extractRawFilename(pdfUrl) {
+function sanitizeName(str) {
+    if (!str) return '';
+    return str
+        .replace(/[\\/*?:"<>|]/g, '')
+        .replace(/[\n\r\t]+/g, ' ')
+        .replace(/\s+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .substring(0, 80);
+}
+
+function generateCleanFilename(docTitle, author, dateStr, rawDocId) {
+    const cleanTitle = sanitizeName(docTitle);
+    const cleanAuthor = sanitizeName(author);
+    const cleanDate = dateStr || new Date().toISOString().substring(0, 10);
+    
+    // Priority 1: YYYY-MM-DD_[Author]_[Title].pdf
+    if (cleanTitle && cleanAuthor) {
+        return `${cleanDate}_${cleanAuthor}_${cleanTitle}.pdf`;
+    }
+    // Priority 2: YYYY-MM-DD_[Title].pdf
+    if (cleanTitle) {
+        return `${cleanDate}_${cleanTitle}.pdf`;
+    }
+    // Priority 3: YYYY-MM-DD_[Author]_[RawDocId].pdf
+    if (cleanAuthor && rawDocId) {
+        return `${cleanDate}_${cleanAuthor}_${rawDocId}.pdf`;
+    }
+    // Fallback: Original raw document ID
+    return rawDocId ? `${rawDocId}.pdf` : `doc_${Date.now()}.pdf`;
+}
+
+function extractRawDocId(pdfUrl) {
     const cleanUrl = pdfUrl.split('?')[0];
     let baseName = path.basename(cleanUrl);
     
@@ -55,12 +86,14 @@ function extractRawFilename(pdfUrl) {
             hash = ((hash << 5) - hash) + cleanUrl.charCodeAt(i);
             hash |= 0;
         }
-        baseName = `doc_${Math.abs(hash)}.pdf`;
-    } else if (!baseName.endsWith('.pdf')) {
-        baseName += '.pdf';
+        return `doc_${Math.abs(hash)}`;
     }
-    
-    return baseName;
+    return baseName.replace(/\.pdf$/i, '');
+}
+
+function extractRawFilename(pdfUrl) {
+    const rawId = extractRawDocId(pdfUrl);
+    return `${rawId}.pdf`;
 }
 
 function decodeUrnDate(urnStr) {
@@ -188,37 +221,54 @@ async function runLooter() {
         });
     }
 
-    async function getPostCardMetadata() {
+    async function getPostCardsMetadata() {
         try {
             return await page.evaluate(() => {
                 const cards = Array.from(document.querySelectorAll('.feed-shared-update-v2, div[data-urn]'));
+                const results = [];
                 for (const card of cards) {
-                    const hasDoc = card.querySelector('iframe, canvas, .feed-shared-document, button[aria-label*="document"], a[href*="document"]');
+                    const hasDoc = card.querySelector('iframe, canvas, .feed-shared-document, .update-components-document__container, button[aria-label*="document"], a[href*="document"]');
                     if (hasDoc) {
                         const header = card.querySelector('.update-components-header, .feed-shared-header, .update-components-text-view');
                         const headerText = (header ? header.innerText : '').toLowerCase();
                         const fullText = (card.innerText || '').toLowerCase();
                         const isRepost = headerText.includes('reposted') || fullText.includes('reposted this') || fullText.includes('reposted');
                         const urn = card.getAttribute('data-urn') || card.getAttribute('data-id') || card.querySelector('a[href*="activity"]')?.href || '';
-                        return { isRepost, urn };
+
+                        // Extract clean Author
+                        const authorElem = card.querySelector('.update-components-actor__title, .feed-shared-actor__title, .update-components-actor__name, .feed-shared-actor__name');
+                        let author = '';
+                        if (authorElem) {
+                            const authorSpan = authorElem.querySelector('span[aria-hidden="true"], span[dir="ltr"]');
+                            author = (authorSpan ? authorSpan.innerText : authorElem.innerText).split('\n')[0].trim();
+                        }
+
+                        // Extract clean document title from iframe title attribute
+                        const iframe = card.querySelector('iframe[title*="Document player for:"]');
+                        let docTitle = '';
+                        if (iframe) {
+                            const rawTitle = iframe.getAttribute('title') || '';
+                            docTitle = rawTitle.replace(/^Document player for:\s*/i, '').trim();
+                        }
+
+                        results.push({ isRepost, urn, author, docTitle });
                     }
                 }
-                return { isRepost: true, urn: '' };
+                return results;
             });
         } catch (e) {
-            return { isRepost: true, urn: '' };
+            return [];
         }
     }
 
-    async function downloadPdfBinary(pdfUrl, manifestUrn = '') {
+    async function downloadPdfBinary(pdfUrl, manifestUrn = '', manifestDocTitle = '') {
         const cleanKey = pdfUrl.split('?')[0];
-        const rawFilename = extractRawFilename(pdfUrl);
-        const savePath = path.join(DOWNLOAD_DIR, rawFilename);
+        const rawDocId = extractRawDocId(pdfUrl);
+        const rawFilename = `${rawDocId}.pdf`;
 
-        const fileExists = fs.existsSync(savePath);
+        // Check history ledger deduplication first
         const historyExists = isAssetLooted(cleanKey);
-
-        if ((fileExists || historyExists) && !FORCE_OVERWRITE) {
+        if (historyExists && !FORCE_OVERWRITE) {
             consecutiveSkips++;
             console.log(`⏩ Previously Downloaded (${consecutiveSkips}/${CONSECUTIVE_SKIP_LIMIT}): ${rawFilename}`);
 
@@ -239,23 +289,46 @@ async function runLooter() {
             return;
         }
 
-        const cardMeta = await getPostCardMetadata();
+        const cards = await getPostCardsMetadata();
+        let cardMeta = { isRepost: true, urn: '', author: '', docTitle: '' };
+        if (cards.length > 0) {
+            if (manifestUrn) {
+                cardMeta = cards.find(c => c.urn && manifestUrn.includes(c.urn)) || cards[0];
+            } else {
+                cardMeta = cards[0];
+            }
+        }
 
         if (ONLY_REPOSTS && !cardMeta.isRepost) {
             console.log(`⏭️ Skipping PDF (Not a reposted post): ${rawFilename}`);
             return;
         }
 
-        consecutiveSkips = 0;
-        newLootCount++;
-
         const decodedDate = decodeUrnDate(manifestUrn) || decodeUrnDate(pdfUrl) || decodeUrnDate(cardMeta.urn);
         const now = new Date();
         const yearMonth = decodedDate ? decodedDate.yearMonth : `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
         const dateStr = decodedDate ? decodedDate.dateStr : now.toISOString().split('T')[0];
 
+        const cleanDocTitle = cardMeta.docTitle || manifestDocTitle || '';
+        const cleanFilename = generateCleanFilename(cleanDocTitle, cardMeta.author, dateStr, rawDocId);
+        const savePath = path.join(DOWNLOAD_DIR, cleanFilename);
+        const fileExists = fs.existsSync(savePath);
+
+        if (fileExists && !FORCE_OVERWRITE) {
+            consecutiveSkips++;
+            console.log(`⏩ File Already Exists on Disk (${consecutiveSkips}/${CONSECUTIVE_SKIP_LIMIT}): ${cleanFilename}`);
+            return;
+        }
+
+        consecutiveSkips = 0;
+        newLootCount++;
+
         const logTag = (fileExists || historyExists) && FORCE_OVERWRITE ? '🔄 [FORCE OVERWRITE]' : '📥 [NEW LOOT]';
-        console.log(`\n${logTag} #${newLootCount}: ${rawFilename} (Post Date: ${yearMonth})`);
+        console.log(`\n${logTag} #${newLootCount}: ${cleanFilename}`);
+        if (cardMeta.author || cleanDocTitle) {
+            console.log(`   👤 Author: ${cardMeta.author || 'Unknown'} | 📄 Title: ${cleanDocTitle || 'Untitled'}`);
+        }
+        console.log(`   📅 Post Date: ${yearMonth} | 🆔 Raw ID: ${rawDocId}`);
         console.log(`🔗 ${pdfUrl}`);
 
         try {
@@ -263,7 +336,9 @@ async function runLooter() {
             recordLootedAsset(yearMonth, {
                 assetKey: cleanKey,
                 postDate: dateStr,
-                savedFilename: rawFilename,
+                author: cardMeta.author || '',
+                docTitle: cleanDocTitle,
+                savedFilename: cleanFilename,
                 downloadedAt: now.toISOString()
             });
             console.log(`✅ Saved -> ${actualPath} (Recorded in history/${yearMonth}.json)`);
@@ -287,8 +362,9 @@ async function runLooter() {
                 const data = JSON.parse(jsonText);
                 const realPdfUrl = data.transcribedDocumentUrl || data.documentUrl || data.pdfUrl;
                 const manifestUrn = data.urn || data.entityUrn || data.activityUrn || '';
+                const manifestDocTitle = data.title || data.documentTitle || data.name || '';
                 if (realPdfUrl) {
-                    await downloadPdfBinary(realPdfUrl, manifestUrn);
+                    await downloadPdfBinary(realPdfUrl, manifestUrn, manifestDocTitle);
                 }
             } catch (e) {}
         }

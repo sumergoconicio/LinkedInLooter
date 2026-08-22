@@ -43,7 +43,38 @@ const FORCE_OVERWRITE = process.argv.includes('--force') || process.argv.include
 const BLOCK_MEDIA = !process.argv.includes('--load-images');
 const CONSECUTIVE_SKIP_LIMIT = 25;
 
-function extractRawFilename(pdfUrl) {
+function sanitizeName(str) {
+    if (!str) return '';
+    return str
+        .replace(/[\\/*?:"<>|]/g, '')
+        .replace(/[\n\r\t]+/g, ' ')
+        .replace(/\s+/g, '_')
+        .replace(/^_+|_+$/g, '')
+        .substring(0, 80);
+}
+
+function generateCleanFilename(docTitle, author, dateStr, rawDocId) {
+    const cleanTitle = sanitizeName(docTitle);
+    const cleanAuthor = sanitizeName(author);
+    const cleanDate = dateStr || new Date().toISOString().substring(0, 10);
+    
+    // Priority 1: YYYY-MM-DD_[Author]_[Title].pdf
+    if (cleanTitle && cleanAuthor) {
+        return `${cleanDate}_${cleanAuthor}_${cleanTitle}.pdf`;
+    }
+    // Priority 2: YYYY-MM-DD_[Title].pdf
+    if (cleanTitle) {
+        return `${cleanDate}_${cleanTitle}.pdf`;
+    }
+    // Priority 3: YYYY-MM-DD_[Author]_[RawDocId].pdf
+    if (cleanAuthor && rawDocId) {
+        return `${cleanDate}_${cleanAuthor}_${rawDocId}.pdf`;
+    }
+    // Fallback: Original raw document ID
+    return rawDocId ? `${rawDocId}.pdf` : `doc_${Date.now()}.pdf`;
+}
+
+function extractRawDocId(pdfUrl) {
     const cleanUrl = pdfUrl.split('?')[0];
     let baseName = path.basename(cleanUrl);
     
@@ -53,12 +84,14 @@ function extractRawFilename(pdfUrl) {
             hash = ((hash << 5) - hash) + cleanUrl.charCodeAt(i);
             hash |= 0;
         }
-        baseName = `doc_${Math.abs(hash)}.pdf`;
-    } else if (!baseName.endsWith('.pdf')) {
-        baseName += '.pdf';
+        return `doc_${Math.abs(hash)}`;
     }
-    
-    return baseName;
+    return baseName.replace(/\.pdf$/i, '');
+}
+
+function extractRawFilename(pdfUrl) {
+    const rawId = extractRawDocId(pdfUrl);
+    return `${rawId}.pdf`;
 }
 
 function findSharesCsv() {
@@ -218,15 +251,38 @@ async function runHistoricalLooter() {
     let consecutiveSkips = 0;
     let currentPostDate = '';
 
-    async function downloadPdfBinary(pdfUrl) {
+    async function getSinglePostMetadata() {
+        try {
+            return await page.evaluate(() => {
+                const authorElem = document.querySelector('.update-components-actor__title, .feed-shared-actor__title, .update-components-actor__name, .feed-shared-actor__name');
+                let author = '';
+                if (authorElem) {
+                    const authorSpan = authorElem.querySelector('span[aria-hidden="true"], span[dir="ltr"]');
+                    author = (authorSpan ? authorSpan.innerText : authorElem.innerText).split('\n')[0].trim();
+                }
+
+                const iframe = document.querySelector('iframe[title*="Document player for:"]');
+                let docTitle = '';
+                if (iframe) {
+                    const rawTitle = iframe.getAttribute('title') || '';
+                    docTitle = rawTitle.replace(/^Document player for:\s*/i, '').trim();
+                }
+
+                return { author, docTitle };
+            });
+        } catch (e) {
+            return { author: '', docTitle: '' };
+        }
+    }
+
+    async function downloadPdfBinary(pdfUrl, manifestDocTitle = '') {
         const cleanKey = pdfUrl.split('?')[0];
-        const rawFilename = extractRawFilename(pdfUrl);
-        const savePath = path.join(DOWNLOAD_DIR, rawFilename);
+        const rawDocId = extractRawDocId(pdfUrl);
+        const rawFilename = `${rawDocId}.pdf`;
 
-        const fileExists = fs.existsSync(savePath);
+        // Check history ledger deduplication first
         const historyExists = isAssetLooted(cleanKey);
-
-        if ((fileExists || historyExists) && !FORCE_OVERWRITE) {
+        if (historyExists && !FORCE_OVERWRITE) {
             consecutiveSkips++;
             console.log(`⏩ Previously Downloaded (${consecutiveSkips}/${CONSECUTIVE_SKIP_LIMIT}): ${rawFilename}`);
 
@@ -239,14 +295,30 @@ async function runHistoricalLooter() {
             return;
         }
 
-        consecutiveSkips = 0;
-        newLootCount++;
-
+        const postMeta = await getSinglePostMetadata();
         const postDate = currentPostDate || new Date().toISOString().split('T')[0];
         const yearMonth = postDate.substring(0, 7) || '2026-07';
 
+        const cleanDocTitle = postMeta.docTitle || manifestDocTitle || '';
+        const cleanFilename = generateCleanFilename(cleanDocTitle, postMeta.author, postDate, rawDocId);
+        const savePath = path.join(DOWNLOAD_DIR, cleanFilename);
+        const fileExists = fs.existsSync(savePath);
+
+        if (fileExists && !FORCE_OVERWRITE) {
+            consecutiveSkips++;
+            console.log(`⏩ File Already Exists on Disk (${consecutiveSkips}/${CONSECUTIVE_SKIP_LIMIT}): ${cleanFilename}`);
+            return;
+        }
+
+        consecutiveSkips = 0;
+        newLootCount++;
+
         const logTag = (fileExists || historyExists) && FORCE_OVERWRITE ? '🔄 [FORCE OVERWRITE]' : '📥 [HISTORICAL LOOT]';
-        console.log(`\n${logTag} #${newLootCount}: ${rawFilename}`);
+        console.log(`\n${logTag} #${newLootCount}: ${cleanFilename}`);
+        if (postMeta.author || cleanDocTitle) {
+            console.log(`   👤 Author: ${postMeta.author || 'Unknown'} | 📄 Title: ${cleanDocTitle || 'Untitled'}`);
+        }
+        console.log(`   📅 Post Date: ${postDate} | 🆔 Raw ID: ${rawDocId}`);
         console.log(`🔗 ${pdfUrl}`);
 
         try {
@@ -254,10 +326,12 @@ async function runHistoricalLooter() {
             recordLootedAsset(yearMonth, {
                 assetKey: cleanKey,
                 postDate: postDate,
-                savedFilename: rawFilename,
+                author: postMeta.author || '',
+                docTitle: cleanDocTitle,
+                savedFilename: cleanFilename,
                 downloadedAt: new Date().toISOString()
             });
-            console.log(`✅ Saved -> ${actualPath}`);
+            console.log(`✅ Saved -> ${actualPath} (Recorded in history/${yearMonth}.json)`);
         } catch (err) {
             console.error(`❌ Download failed: ${err.message}`);
         }
@@ -276,7 +350,8 @@ async function runHistoricalLooter() {
                 const jsonText = await response.text();
                 const data = JSON.parse(jsonText);
                 const realPdfUrl = data.transcribedDocumentUrl || data.documentUrl || data.pdfUrl;
-                if (realPdfUrl) await downloadPdfBinary(realPdfUrl);
+                const manifestDocTitle = data.title || data.documentTitle || data.name || '';
+                if (realPdfUrl) await downloadPdfBinary(realPdfUrl, manifestDocTitle);
             } catch (e) {}
         }
     });
