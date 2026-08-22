@@ -1,5 +1,7 @@
 node_modules/
 .linkedin_looter_chrome_profile/
+history/
+profiles/
 *.log
 .DS_Store
 .env

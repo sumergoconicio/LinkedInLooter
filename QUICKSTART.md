@@ -6,11 +6,11 @@ Quick-reference cheat sheet for running PDF loot operations on your LinkedIn fee
 
 ## 🕹️ 1. Live Feed Loot Run (Manual Scroll Mode by Default)
 
-Launches Chromium, navigates to your activity feed (`https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/`), and passively listens for PDF attachments as you browse and scroll manually.
+Launches Chromium, navigates to your activity feed (configured in `profiles/` or `https://www.linkedin.com/`), and passively listens for PDF attachments as you browse and scroll manually.
 
 ```bash
-cd ~/chai/projects/linkedin-looter
-npm start -- --output-dir="/media/sumergoconicio/inquest1/askclaire/workspace/buffer/LinkedinLoot"
+cd ~/Documents/Code/GitHub/LinkedInLooter
+npm start -- --output-dir="~/Downloads/LinkedIn_PDFs"
 ```
 
 ### Ultra-Fast / Lean Media Blocking (Active by Default):
@@ -39,7 +39,7 @@ npm start -- --auto-scroll --output-dir="/media/sumergoconicio/inquest1/askclair
 ### Additional Command Options:
 ```bash
 # Target a specific profile activity feed
-npm start -- --url="https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/"
+npm start -- --url="https://www.linkedin.com/in/YOUR_HANDLE/recent-activity/all/"
 
 # Disable repost-only filter (loot all posts including original posts)
 npm start -- --all-posts

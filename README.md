@@ -59,11 +59,10 @@ npm start
 ```
 
 ### 3. Usage Steps
-1. Running `npm start` opens a dedicated Chrome browser window navigating directly to:
-   `https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/`
+1. Running `npm start` opens a dedicated Chrome browser window navigating to your activity feed (configured in `profiles/default.json` or `https://www.linkedin.com/`).
 2. **First Run Only**: Log into your LinkedIn account in the opened Chrome browser window. Session cookies are saved persistently in `~/.linkedin_looter_chrome_profile` so you stay logged in for future runs.
 3. Simply scroll down your activity feed. As posts load, PDFs are captured and saved automatically.
-4. Output directory: `~/Downloads/LinkedIn_PDFs/`
+4. Output directory: `~/Downloads/LinkedIn_PDFs/` (or configured override).
 
 ---
 

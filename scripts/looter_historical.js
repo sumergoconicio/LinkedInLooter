@@ -12,8 +12,27 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const CUSTOM_OUTPUT_DIR = process.env.LINKEDIN_LOOT_DIR || process.argv.find(a => a.startsWith('--output-dir='))?.split('=')[1];
-const DOWNLOAD_DIR = CUSTOM_OUTPUT_DIR ? path.resolve(CUSTOM_OUTPUT_DIR) : path.join(process.env.HOME, 'Downloads', 'LinkedIn_PDFs');
+const PROFILES_DIR = path.join(__dirname, '..', 'profiles');
+const PROFILE_ARG = process.argv.find(a => a.startsWith('--profile='))?.split('=')[1];
+let profileConfig = {};
+
+const candidateProfileFiles = [
+    PROFILE_ARG ? path.join(PROFILES_DIR, `${PROFILE_ARG}.json`) : null,
+    path.join(PROFILES_DIR, 'config.json'),
+    path.join(PROFILES_DIR, 'default.json')
+].filter(Boolean);
+
+for (const p of candidateProfileFiles) {
+    if (fs.existsSync(p)) {
+        try {
+            profileConfig = JSON.parse(fs.readFileSync(p, 'utf8'));
+            break;
+        } catch (e) {}
+    }
+}
+
+const CUSTOM_OUTPUT_DIR = process.env.LINKEDIN_LOOT_DIR || process.argv.find(a => a.startsWith('--output-dir='))?.split('=')[1] || profileConfig.downloadDir;
+const DOWNLOAD_DIR = CUSTOM_OUTPUT_DIR ? path.resolve(CUSTOM_OUTPUT_DIR.replace(/^~/, process.env.HOME)) : path.join(process.env.HOME, 'Downloads', 'LinkedIn_PDFs');
 const HISTORY_DIR = path.join(__dirname, '..', 'history');
 
 // CLI Date Filters & Flags
