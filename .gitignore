@@ -1,8 +1,11 @@
 node_modules/
 .linkedin_looter_chrome_profile/
 history/
-profiles/
+COREHACK.md
+profiles/*
+!profiles/example.json
 AGENTS.md
 *.log
 .DS_Store
 .env
+

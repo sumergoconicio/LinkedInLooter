@@ -1,0 +1,8 @@
+{
+  "profileName": "example_profile",
+  "targetUrl": "https://www.linkedin.com/in/example-username/recent-activity/all/",
+  "downloadDir": "~/Downloads/LinkedIn_PDFs",
+  "onlyReposts": false,
+  "maxScrolls": 100,
+  "consecutiveSkipLimit": 25
+}
