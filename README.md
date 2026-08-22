@@ -1,70 +1,131 @@
 # 📥 LinkedIn Looter (`linkedin-looter`)
 
-> Automated, Class-Agnostic PDF Attachment Downloader for LinkedIn Activity Feeds
+> Automated, Class-Agnostic PDF Document & GitHub Repository Harvester for LinkedIn Feeds
 
 ---
 
 ## 🎯 Overview
 
-`linkedin-looter` automates the extraction and downloading of multi-page PDF documents (slides, whitepapers, technical guides) reshared on your LinkedIn profile activity feed (`/in/YOUR_HANDLE/recent-activity/all/`).
+`linkedin-looter` automates the extraction and archiving of:
+1. **Multi-Page PDF Documents**: Slide decks, technical architecture guides, and whitepapers attached to feed updates.
+2. **Companion OCR Transcripts (`.json`)**: Rich-text transcript sidecars extracted directly from `/feedshare-document-transcript`.
+3. **Curated GitHub Repositories (`.url` & `.json`)**: Automatically detects posts highlighting open-source repositories, unshortens `lnkd.in` redirect links, sniffs author comments, and saves clickable desktop internet shortcuts (`.url`) alongside rich commentary sidecars.
 
-Instead of fragile DOM scraping or manual clicking, `linkedin-looter` operates at the **Chrome DevTools Protocol (CDP) Network Layer**. It listens to Chrome's network engine directly as you scroll, intercepts LinkedIn's JSON metadata manifests, extracts the raw `transcribedDocumentUrl`, and streams binary `.pdf` files directly to disk.
+Instead of fragile DOM scraping, `linkedin-looter` operates at the **Chrome DevTools Protocol (CDP) Network Layer**. It listens to Chrome's network engine directly as you scroll, intercepts LinkedIn's JSON metadata manifests, extracts binary document URLs, follows redirect links, and streams assets directly to disk.
 
 ---
 
 ## 🏗️ Technical Architecture & How It Works
 
 ```
-[ User Scroll in Chrome ]
+[ User or Automated Scroll in Chrome ]
        │
-       ▼
-[ LinkedIn API Request ] ──► /feedshare-document-transcript (JSON Manifest)
-       │
-       ▼
-[ CDP Network Listener ] ──► Parses JSON -> Extracts `transcribedDocumentUrl`
-       │
-       ▼
-[ Direct HTTPS Stream ]  ──► Saves valid binary PDF -> ~/Downloads/LinkedIn_PDFs/
-       │
-       ▼
-[ History Tracking ]    ──► Updates downloaded_history.json (Prevents duplicates)
+       ├─────────────────────────────────────────┐
+       ▼                                         ▼
+[ PDF Document Stream ]               [ GitHub Repo Stream ]
+  │                                     │
+  ├─► Intercepts /feedshare-transcript  ├─► Scans Keywords ("repo", "open source", "stars"...)
+  ├─► OCR Text -> [file].json           ├─► Unshortens `lnkd.in` & intercepts author comments
+  ├─► Endpoint Swap -> pdf-analyzed     ├─► Resolves canonical https://github.com/owner/repo
+  └─► Binary Download -> [file].pdf     ├─► Writes Internet Shortcut -> [file].url
+                                        └─► Writes Companion Context -> [file].json
+       │                                         │
+       └──────────────────┬──────────────────────┘
+                          ▼
+            [ Partitioned History Ledger ]
+            history/YYYY-MM.json
+            (Tracks assetKey, repoUrl, URN dates, deduplication)
+                          │
+                          ▼
+            [ 25-Item Duplicate Cutoff ]
+            Auto Mode: Graceful Exit | Manual Mode: Quiescent Standby
 ```
-
-### Why Network-Layer Interception Succeeds Where Source & DOM Fail:
-1. **Raw Page Source (`view-source:`)**: Delivers only static, empty Single-Page Application (SPA) HTML shells. Feed posts and PDF attachments do not exist in the initial HTML.
-2. **Inspect DOM Tree (`Elements` Panel)**: Client-side JavaScript mounts attached documents inside Chrome's isolated PDF extension viewer (`chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/`). Extension sandbox boundaries block page-level scripts (Tampermonkey/DOM querySelectors) from reading internal frame buffers.
-3. **DevTools Network Wire (CDP)**: Intercepts raw JSON manifests (`/feedshare-document-transcript`) transmitted across the wire before rendering. The JSON data directly reveals the raw `transcribedDocumentUrl` and binary storage paths invisible in page source and walled off in the DOM.
 
 ---
 
-## 🚀 Replication Guide (Run on Any Machine from Scratch)
+## 👤 Profile Management & Target Feeds
 
-If you are setting up `linkedin-looter` on a new computer or asking an AI agent to set it up, follow these exact steps:
+`linkedin-looter` supports multi-profile targeting via JSON config files in `profiles/`:
+
+### Available Profiles
+
+| Profile Name | Target Feed | Reposts Filter | NPM Command |
+| :--- | :--- | :--- | :--- |
+| **`gabyfrangieh`** | `https://www.linkedin.com/in/gaby-frangieh-1873aa11/recent-activity/all/` | All Posts | `npm run loot:gaby` |
+| **`naveensrivatsav`** | `https://www.linkedin.com/in/naveensrivatsav/recent-activity/all/` | Reposts Only | `npm run loot:naveen` |
+| **`default`** | Configured in `profiles/default.json` | Default | `npm start` |
+
+---
+
+## 🌟 GitHub Repository Harvester (`.url` & `.json`)
+
+Many creators share open-source tools on LinkedIn with captions like *"Link to repo in comments"* or shortened `lnkd.in` links. The Harvester automatically captures these:
+
+1. **Smart Keyword Detection**: Triggers on `repo`, `open source`, `github`, `apache`, `mit license`, `stars`, `pip install`, `pypi`, `git clone`.
+2. **Automated `lnkd.in` Unshortening**: Fetches the interstitial redirect page and extracts the real target URL (e.g. `https://lnkd.in/eFpqfshw` $\to$ `https://github.com/opengeos/GeoLibre`).
+3. **Background Comment Sniffer**: Intercepts `/voyager/api/feed/comments` network packets to grab repository URLs even before expanding comments.
+4. **Twin File Outputs**:
+   - **`YYYY-MM-DD_[Author]_[RepoName].url`**: Standard desktop internet shortcut file. Double-clicking it in Nautilus, Dolphin, macOS Finder, or Windows Explorer opens the GitHub repository directly in your browser.
+   - **`YYYY-MM-DD_[Author]_[RepoName].json`**: Full JSON sidecar capturing the author's summary post, star count, and context for your Second Brain.
+
+---
+
+## 🚀 Quick Start & CLI Usage
 
 ### 1. Prerequisites
 * **Node.js**: v18.0.0 or higher
 * **npm**: v9.0.0 or higher
 
-### 2. Quick Setup Commands
+### 2. Installation
 ```bash
-# 1. Navigate to project directory
 cd ~/chai/projects/linkedin-looter
-
-# 2. Install dependencies
 npm install
-
-# 3. Install Playwright Chromium browser binaries
 npx playwright install chromium
-
-# 4. Launch the Looter
-npm start
 ```
 
-### 3. Usage Steps
-1. Running `npm start` opens a dedicated Chrome browser window navigating to your activity feed (configured in `profiles/default.json` or `https://www.linkedin.com/`).
-2. **First Run Only**: Log into your LinkedIn account in the opened Chrome browser window. Session cookies are saved persistently in `~/.linkedin_looter_chrome_profile` so you stay logged in for future runs.
-3. Simply scroll down your activity feed. As posts load, PDFs are captured and saved automatically.
-4. Output directory: `~/Downloads/LinkedIn_PDFs/` (or configured override).
+### 3. Running Profiles
+
+#### Scan Gaby Frangieh's Activity Feed:
+```bash
+# Via NPM script
+npm run loot:gaby
+
+# Or via shorthand CLI flag
+node scripts/looter_cdp.js --gabyfrangieh
+
+# Or via explicit profile flag
+node scripts/looter_cdp.js --profile=gabyfrangieh
+```
+
+#### Scan Naveen Srivatsav's Activity Feed:
+```bash
+npm run loot:naveen
+# Or: node scripts/looter_cdp.js --naveensrivatsav
+```
+
+#### Running Date-Filtered Historical Backfill:
+```bash
+# Backfill posts for Gaby Frangieh
+npm run historical:gaby
+
+# Filter by year or date range
+node scripts/looter_historical.js --gabyfrangieh --year=2026
+node scripts/looter_historical.js --gabyfrangieh --after=2026-06-01 --before=2026-08-01
+```
+
+---
+
+## 🛑 Duplicate Protection, Skip Limits & Deep Scanning
+
+Both PDF documents and GitHub repositories are deduplicated against monthly partition files (`history/YYYY-MM.json`):
+
+1. **Threshold Counter**: Whenever an asset already exists in history or on disk, the skip counter increments (`consecutiveSkips++`).
+2. **Auto-Scroll Mode (`--auto-scroll`)**: If 25 consecutive existing items are encountered, the looter terminates cleanly.
+3. **Manual Mode**: If 25 consecutive existing items are encountered, the looter transitions into **Quiescent Standby Mode** (`lootingDormant = true`), suspending background CPU tasks while keeping Chrome open for uninterrupted reading.
+4. **Deep Scanning / Override Duplicate Limit (`--no-cutoff` or `--deep-scan`)**:
+   - Use `--no-cutoff` (or `--skip-limit=0` or `--deep-scan`) to disable the cutoff threshold completely. This allows the looter to scroll through past blocks of duplicates to reach older historical posts you haven't captured yet.
+   - Or set a custom threshold with `--skip-limit=100`.
+5. **Force Overwrite Flag (`--force` or `-f`)**: Bypasses duplicate checks and re-downloads all assets.
 
 ---
 
@@ -72,35 +133,19 @@ npm start
 
 ```
 projects/linkedin-looter/
-├── package.json                   # Project scripts and dependencies (playwright)
-├── README.md                      # Architecture and setup guide
-├── downloaded_history.json        # History index tracking looted asset keys
+├── package.json                   # NPM scripts & Playwright dependency
+├── README.md                      # Complete architecture & operation manual
+├── COREHACK.md                    # Low-level reverse-engineering & endpoint substitution hack
+├── profiles/                      # Multi-profile configurations
+│   ├── config.json                # Local workspace profile
+│   ├── default.json               # Default fallback profile
+│   ├── gabyfrangieh.json          # Gaby Frangieh profile configuration
+│   └── naveensrivatsav.json       # Naveen Srivatsav profile configuration
+├── history/                       # Post-date partitioned ledgers
+│   ├── 2026-07.json               # July 2026 looted PDFs and GitHub repos
+│   └── 2026-08.json               # August 2026 looted PDFs and GitHub repos
 └── scripts/
-    ├── looter_cdp.js              # Production CDP Network Listener (Main Entrypoint)
-    ├── looter_playwright.py       # Python Playwright prototype alternative
+    ├── looter_cdp.js              # Production CDP Network & Repo Harvester (Main Entrypoint)
+    ├── looter_historical.js       # Date-filtered single-post historical backfill worker
     └── parse_shares_csv.py        # Helper to parse official LinkedIn Data Export CSVs
 ```
-
----
-
-## 🛡️ Anti-Bot Safety & Risk Analysis
-
-* **Anti-Bot Risk**: **Virtual Zero (0)**.
-* **Why**: 
-  - Uses a real headed Chromium browser.
-  - Reuses persistent logged-in cookies (`.linkedin_looter_chrome_profile`).
-  - Runs on your local residential IP address.
-  - Operates passively: it does not send automated spam requests to LinkedIn. It simply sits as a passive network sniffer while you browse or scroll.
-
----
-
-## ⏰ Brainstorm: Daily Automated Incremental Sync (Cron Job)
-
-To run this automatically every morning at 12 AM:
-
-1. **Incremental Auto-Scroll**: `looter_cdp.js` automatically scrolls down the activity feed.
-2. **Early Stopping Rule**: As soon as it encounters 3 consecutive asset URLs that exist in `downloaded_history.json`, it knows it has reached previously looted posts from yesterday and terminates automatically.
-3. **Daily Cron Trigger**:
-   ```bash
-   0 0 * * * cd ~/chai/projects/linkedin-looter && npm start -- --auto-exit
-   ```
